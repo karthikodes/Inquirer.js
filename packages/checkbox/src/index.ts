@@ -212,13 +212,11 @@ export default createPrompt(
       toggle(item);
     };
 
-    useKeypress(async (key, rl) => {
-      // Checkbox handles keys directly rather than editing a line buffer;
-      // clearing readline's line prevents spaces and shortcut keys from
-      // accumulating in rl.line and Node readline's _undoStack.
-      if (rl.line.length > 0) {
-        rl.clearLine(0);
-      }
+    useKeypress(async (key) => {
+      // Checkbox handles keys directly rather than editing a line buffer:
+      // readline's line stays empty, so spaces and shortcut keys never
+      // accumulate in it.
+      key.preventDefault();
 
       if (status !== 'idle') return;
 
