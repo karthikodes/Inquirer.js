@@ -112,10 +112,7 @@ export default createPrompt(
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         done(answer as Required extends true ? number : number | undefined);
       } else {
-        // Keys pressed while validating were ignored, but readline still added them to its line.
-        // Reset the readline line value to the previous value. On line event, the value
-        // get cleared, forcing the user to re-enter the value instead of fixing it.
-        rl.clearLine(0);
+        // Put the rejected answer back on the line, to be fixed.
         rl.write(value);
         setError(isValid || 'You must provide a valid numeric value');
         setStatus('idle');
@@ -123,12 +120,14 @@ export default createPrompt(
     };
 
     useKeypress(async (key, rl) => {
-      // Ignore keypress while our prompt is doing other processing.
+      // While validating, keys reach neither the prompt nor readline's line.
       if (status !== 'idle') {
+        key.preventDefault();
         return;
       }
 
       if (isEnterKey(key)) {
+        // Readline clears its line on Enter, so ctrl+d while validating is EOF.
         await submit(rl);
       } else if (isBackspaceKey(key) && !value) {
         if (defaultValue !== '') {
@@ -136,15 +135,13 @@ export default createPrompt(
           setError(undefined);
         }
       } else if (isTabKey(key)) {
+        // Tab completes the default; it never inserts a tab character.
+        key.preventDefault();
         if (!value && defaultValue !== '') {
           setDefaultValue('');
-          rl.clearLine(0); // Remove the tab character.
           rl.write(defaultValue);
           setValue(defaultValue);
           setError(undefined);
-        } else if (rl.line !== value) {
-          // Undo just the tab readline inserted, keeping the cursor in place.
-          rl.write('', { name: 'backspace' });
         }
       } else {
         setValue(rl.line);
