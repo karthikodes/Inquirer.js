@@ -139,6 +139,28 @@ const input = createPrompt((config, done) => {
   // ...
 ```
 
+#### Keeping a key out of the line
+
+Readline gets the key once the handler reads `readline` (or returns, or awaits), so `readline.line` already holds the edit. `key.preventDefault()` before that keeps the key away from readline: the line, the cursor, its history and its kill ring stay as they were. Ctrl+C, Ctrl+Z and Ctrl+D on an empty line always reach readline.
+
+```ts
+const password = createPrompt((config, done) => {
+  useKeypress(async (key, readline) => {
+    if (matchKeypress(key, 'ctrl+t')) {
+      key.preventDefault(); // ctrl+t reveals the value, and types nothing
+      setRevealed((revealed) => !revealed);
+    } else if (isEnterKey(key)) {
+      key.preventDefault(); // a rejected answer stays on the line
+      const isValid = await config.validate(value);
+      // ...
+    } else {
+      setValue(readline.line);
+    }
+  });
+
+  // ...
+```
+
 ### Ref hook
 
 Refs let a prompt hold some information that isn’t used for rendering, like a class instance or a timeout ID. Unlike with state, updating a ref does not re-render your prompt. Refs are an “escape hatch” from the rendering paradigm.
