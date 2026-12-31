@@ -19,7 +19,7 @@ import { useListPrompt } from '@inquirer/core/list';
 import type { Choice } from '@inquirer/core/list';
 import { stripVTControlCharacters, styleText } from 'node:util';
 import figures from '@inquirer/figures';
-import type { PartialDeep, InquirerReadline } from '@inquirer/type';
+import type { PartialDeep } from '@inquirer/type';
 
 type SearchTheme = {
   icon: { cursor: string };
@@ -124,31 +124,6 @@ const EMPTY_RESULTS: ReadonlyArray<never> = [];
 // shows. Compare the two in one form; the text itself stays untouched.
 function isSameTerm(name: string, term: string): boolean {
   return name.normalize() === term.normalize();
-}
-
-// Whether `line` is the term with one character inserted anywhere: the key
-// just typed, wherever the cursor was. Past the first difference, skipping
-// that one character must give the rest of the term.
-function isOneInsertion(line: string, term: string): boolean {
-  if (line.length !== term.length + 1) return false;
-  let i = 0;
-  while (i < term.length && line[i] === term[i]) i++;
-  return line.slice(i + 1) === term.slice(i);
-}
-
-// Make readline's line the term, after readline applied a key to it that does
-// not belong there. Most callers put the prompt's own term back; the Tab
-// completion and a rejected choice's name write a new term the same way.
-function restoreLine(rl: InquirerReadline, term: string): void {
-  if (isOneInsertion(rl.line, term)) {
-    // A typed character (a tab): remove just it, so the cursor stays in place.
-    rl.write('', { name: 'backspace' });
-  }
-  // Anything else puts the whole line back, which moves the cursor to the end.
-  if (rl.line !== term) {
-    rl.clearLine(0);
-    rl.write(term);
-  }
 }
 
 // The plain name of the active choice that Tab completes the term to, or
@@ -304,33 +279,28 @@ export default createPrompt(
           return;
         }
 
-        // The line event cleared readline's line, unless keys pressed while
-        // validating restored it.
+        // Readline cleared its line on Enter, and kept it empty while
+        // validating: write the term back.
         const name = stripVTControlCharacters(choice.name);
         if (isSameTerm(name, searchTerm)) {
-          restoreLine(rl, searchTerm);
+          rl.write(searchTerm);
           dispatch({
             type: 'reject',
             error: isValid || 'You must provide a valid value',
           });
         } else {
           // Reset line with new search term
-          restoreLine(rl, name);
+          rl.write(name);
           dispatch({ type: 'input', term: name });
         }
       };
 
       // `status` is this render's: each key renders before the next one in its
       // chunk runs, so it holds even when the keys arrived together.
-      if (status === 'validating') {
-        // Keys pressed while validating don't reach the term: the line is put
-        // back to the term. A key that only moves the cursor leaves the line
-        // equal to the term, so the cursor stays where it moved.
-        restoreLine(rl, searchTerm);
-        return;
-      }
-      if (status === 'loading' && isTabKey(key)) {
-        restoreLine(rl, searchTerm);
+      // While validating, keys reach neither the term nor readline's line;
+      // while loading, Tab has nothing to complete yet.
+      if (status === 'validating' || (status === 'loading' && isTabKey(key))) {
+        key.preventDefault();
         return;
       }
       if (isEnterKey(key)) {
@@ -342,23 +312,23 @@ export default createPrompt(
           (status === 'idle' ||
             isSameTerm(stripVTControlCharacters(active.name), searchTerm))
         ) {
+          // Readline clears its line on Enter, so ctrl+d while validating is
+          // EOF.
           await submitChoice(active);
         } else {
-          // Reset the readline line value to the previous value. On line event, the value
-          // get cleared, forcing the user to re-enter the value instead of fixing it.
-          restoreLine(rl, searchTerm);
+          // Nothing to submit: the term stays on the line, to be edited.
+          key.preventDefault();
         }
       } else if (isTabKey(key)) {
+        key.preventDefault();
         const completion = tabCompletion(active, searchTerm);
-        if (completion === undefined) {
-          // Nothing to complete.
-          restoreLine(rl, searchTerm);
-        } else {
-          restoreLine(rl, completion);
+        if (completion !== undefined) {
+          rl.clearLine(0);
+          rl.write(completion);
           dispatch({ type: 'input', term: completion });
         }
       } else if (isUpKey(key) || isDownKey(key)) {
-        restoreLine(rl, searchTerm);
+        key.preventDefault();
         if (status === 'idle') {
           const target = adjacentChoice(active, key);
           if (target) {
